@@ -127,7 +127,7 @@ async function processAsyncToxicity({ message, conversationId, senderUser, io })
 // @route   POST /api/messages
 // @access  Private
 const sendMessage = async (req, res) => {
-  const { conversationId, text, replyToId } = req.body;
+  const { conversationId, text, replyToId, isForwarded, forwardedFrom } = req.body;
 
   if (!conversationId || !text) {
     return res.status(400).json({ success: false, message: 'conversationId and text are required' });
@@ -144,6 +144,8 @@ const sendMessage = async (req, res) => {
       text,
       translations,
       replyTo: replyToId || null,
+      isForwarded: Boolean(isForwarded),
+      forwardedFrom: forwardedFrom || null,
       isToxic: false,
     });
 

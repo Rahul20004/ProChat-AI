@@ -40,24 +40,78 @@ process.on('unhandledRejection', (reason, promise) => {
 const app = express();
 const server = http.createServer(app);
 
-// Enable Socket.io with CORS configured
+// ─── Production-Ready CORS & Origin Resolution ──────────────────────────────
+// Supports single or comma-separated origins, strips trailing slashes,
+// allows Vercel preview deployments (*.vercel.app), and permits non-browser health checks.
+const parseAllowedOrigins = () => {
+  const envUrl = process.env.CLIENT_URL;
+  const origins = ['http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173'];
+  if (envUrl) {
+    envUrl.split(',').forEach((url) => {
+      const trimmed = url.trim().replace(/\/+$/, '');
+      if (trimmed && !origins.includes(trimmed)) {
+        origins.push(trimmed);
+      }
+    });
+  }
+  return origins;
+};
+
+const isOriginAllowed = (origin) => {
+  if (!origin) return true; // Allow non-browser requests (Postman, server-to-server, health monitors)
+  const normalized = origin.replace(/\/+$/, '');
+  const allowed = parseAllowedOrigins();
+  if (allowed.includes(normalized)) return true;
+
+  // Automatically allow Vercel production & preview domains (*.vercel.app)
+  try {
+    const url = new URL(origin);
+    if (url.hostname.endsWith('.vercel.app')) return true;
+  } catch (e) {}
+
+  return false;
+};
+
+// Enable Socket.io with production-ready CORS & transports
 const io = socketio(server, {
   cors: {
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) {
+        callback(null, true);
+      } else {
+        console.warn(`[Socket CORS Blocked] Origin: ${origin}`);
+        callback(new Error(`Socket CORS blocked for origin: ${origin}`));
+      }
+    },
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     credentials: true,
   },
+  transports: ['websocket', 'polling'],
 });
 
 // Store io instance inside app context for controller access
 app.set('io', io);
 
-// Security & Middleware
-app.use(helmet());
+// Security & Middleware (configure Helmet to allow cross-origin requests from Vercel)
+app.use(
+  helmet({
+    crossOriginResourcePolicy: false,
+  })
+);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) {
+        callback(null, true);
+      } else {
+        console.warn(`[HTTP CORS Blocked] Origin: ${origin}`);
+        callback(new Error(`CORS blocked for origin: ${origin}`));
+      }
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
 app.use(express.json());
@@ -75,6 +129,16 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use('/api/', apiLimiter);
+
+// ─── Health Check Endpoint for Render & Monitoring ──────────────────────────
+app.get('/api/health', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    environment: process.env.NODE_ENV || 'development',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
 
 // API Endpoints
 app.use('/api/auth', authRoutes);

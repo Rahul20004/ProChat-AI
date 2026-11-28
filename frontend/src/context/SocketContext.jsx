@@ -34,12 +34,22 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     if (user && user.token) {
-      // Initialize socket client with token authentication handshake
-      const socketUrl = 'http://localhost:4002';
+      // Resolve socket server URL from Vite environment variables or fallback to localhost
+      const rawSocketUrl =
+        import.meta.env.VITE_SOCKET_URL ||
+        (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : '') ||
+        'http://localhost:4002';
+      const socketUrl = rawSocketUrl.replace(/\/+$/, '');
+
+      // Initialize socket client with token authentication handshake & explicit transports for production (e.g. Render)
       const socketInstance = io(socketUrl, {
         auth: {
           token: user.token,
         },
+        transports: ['websocket', 'polling'],
+        reconnection: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 1000,
       });
 
       setSocket(socketInstance);

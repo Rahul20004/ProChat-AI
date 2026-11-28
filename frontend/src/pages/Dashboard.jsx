@@ -21,12 +21,13 @@ import {
   IoSparkles,
   IoClose,
 } from 'react-icons/io5';
-import { Reply, Bell, ShieldAlert } from 'lucide-react';
+import { Reply, Bell, ShieldAlert, Forward } from 'lucide-react';
 import Toast from '../components/Toast';
 import ContextMenu from '../components/ContextMenu';
 import TranslateModal from '../components/TranslateModal';
 import SummarizeModal from '../components/SummarizeModal';
 import DeleteMessageModal from '../components/DeleteMessageModal';
+import ForwardMessageModal from '../components/ForwardMessageModal';
 import ReplyPreview from '../components/ReplyPreview';
 import { parseReplyFromMessage } from '../utils/replyParser';
 import NotificationCenter from '../components/NotificationCenter';
@@ -83,6 +84,10 @@ const Dashboard = () => {
     message: null,
   });
   const [deleteModal, setDeleteModal] = useState({
+    isOpen: false,
+    message: null,
+  });
+  const [forwardModal, setForwardModal] = useState({
     isOpen: false,
     message: null,
   });
@@ -188,7 +193,6 @@ const Dashboard = () => {
     // Fetch messages for active conversation
     fetchMessages(activeChat._id);
     fetchSmartReplies(activeChat._id);
-    fetchSummary(activeChat._id);
 
     // Mark messages as read when opening a chat
     markConversationRead(activeChat._id);
@@ -312,7 +316,7 @@ const Dashboard = () => {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
-        } catch (e) {}
+        } catch (e) { }
       }
     };
   }, []);
@@ -377,15 +381,6 @@ const Dashboard = () => {
     }
   };
 
-  const fetchSummary = async (conversationId) => {
-    try {
-      const { data } = await API.get(`/ai/summary/${conversationId}`);
-      setSummary(data.data);
-    } catch (err) {
-      console.error('Fetch summary error:', err);
-    }
-  };
-
   const markConversationRead = async (conversationId) => {
     try {
       await API.put(`/messages/read/${conversationId}`);
@@ -429,6 +424,8 @@ const Dashboard = () => {
 
       const { data } = await API.post('/conversations', { recipientId });
       setActiveChat(data.data);
+      setSummary(null);
+      setIsSummaryLoading(false);
       setSearchTerm('');
       setIsSearching(false);
       setMobileSidebarOpen(false);
@@ -441,6 +438,8 @@ const Dashboard = () => {
 
   const openChat = (chat) => {
     setActiveChat(chat);
+    setSummary(null);
+    setIsSummaryLoading(false);
     setMobileSidebarOpen(false);
     markConversationRead(chat._id);
   };
@@ -453,14 +452,16 @@ const Dashboard = () => {
       } catch (e) {
         try {
           recognitionRef.current.stop();
-        } catch (err) {}
+        } catch (err) { }
       }
     }
     setIsRecording(false);
   }, []);
 
-  // Automatically halt speech recognition when switching conversations
+  // Reset summary and halt speech recording when switching conversations
   useEffect(() => {
+    setSummary(null);
+    setIsSummaryLoading(false);
     if (isRecordingRef.current) {
       stopRecording();
     }
@@ -664,11 +665,28 @@ const Dashboard = () => {
 
   const handleForwardFromMenu = () => {
     if (!contextMenu.message) return;
-    setInputText(`Forwarded: "${contextMenu.message.text}"`);
-    showToast('Message text copied to input for forwarding', 'info');
-    setTimeout(() => {
-      messageInputRef.current?.focus();
-    }, 50);
+    setForwardModal({
+      isOpen: true,
+      message: contextMenu.message,
+    });
+  };
+
+  const handleForwardSuccess = (affectedConvIds, forwardedMessages) => {
+    // If the active chat was one of the forwarded recipients, add the message to current conversation view
+    if (activeChat && affectedConvIds.some((id) => id?.toString() === activeChat._id?.toString())) {
+      const msgForActiveChat = forwardedMessages.find(
+        (m) =>
+          m.conversation?.toString() === activeChat._id?.toString() ||
+          m.conversation?._id?.toString() === activeChat._id?.toString()
+      );
+      if (msgForActiveChat) {
+        setMessages((prev) => {
+          if (prev.some((m) => m._id === msgForActiveChat._id)) return prev;
+          return [...prev, msgForActiveChat];
+        });
+      }
+    }
+    fetchConversations();
   };
 
   const handlePinFromMenu = async () => {
@@ -922,21 +940,19 @@ const Dashboard = () => {
         <div className="flex border-b border-chatBorder bg-chatPanel">
           <button
             onClick={() => setSidebarTab('chats')}
-            className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${
-              sidebarTab === 'chats'
-                ? 'text-chatAccent border-b-2 border-chatAccent'
-                : 'text-chatMuted hover:text-white'
-            }`}
+            className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${sidebarTab === 'chats'
+              ? 'text-chatAccent border-b-2 border-chatAccent'
+              : 'text-chatMuted hover:text-white'
+              }`}
           >
             <IoChatbubbleEllipsesOutline className="h-3.5 w-3.5" /> Chats
           </button>
           <button
             onClick={() => setSidebarTab('contacts')}
-            className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${
-              sidebarTab === 'contacts'
-                ? 'text-chatAccent border-b-2 border-chatAccent'
-                : 'text-chatMuted hover:text-white'
-            }`}
+            className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${sidebarTab === 'contacts'
+              ? 'text-chatAccent border-b-2 border-chatAccent'
+              : 'text-chatMuted hover:text-white'
+              }`}
           >
             <IoPeopleOutline className="h-3.5 w-3.5" /> Contacts
           </button>
@@ -952,9 +968,8 @@ const Dashboard = () => {
                 <div className="px-2 pt-2 pb-1">
                   <div
                     onClick={() => startConversation(aiAssistant._id)}
-                    className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all group hover:bg-chatActive/80 bg-gradient-to-r from-chatAccent/5 to-transparent border border-chatAccent/10 hover:border-chatAccent/30 ${
-                      activeChat && getParticipantDetails(activeChat)?.isAi ? 'bg-chatActive border-chatAccent/30 shadow-sm' : ''
-                    }`}
+                    className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all group hover:bg-chatActive/80 bg-gradient-to-r from-chatAccent/5 to-transparent border border-chatAccent/10 hover:border-chatAccent/30 ${activeChat && getParticipantDetails(activeChat)?.isAi ? 'bg-chatActive border-chatAccent/30 shadow-sm' : ''
+                      }`}
                   >
                     <div className="relative">
                       <img
@@ -1038,9 +1053,8 @@ const Dashboard = () => {
                         <div
                           key={chat._id}
                           onClick={() => openChat(chat)}
-                          className={`flex items-center gap-3 p-3 rounded-xl mx-2 my-0.5 cursor-pointer transition-all ${
-                            isActive ? 'bg-chatActive' : 'hover:bg-chatSidebar/60'
-                          }`}
+                          className={`flex items-center gap-3 p-3 rounded-xl mx-2 my-0.5 cursor-pointer transition-all ${isActive ? 'bg-chatActive' : 'hover:bg-chatSidebar/60'
+                            }`}
                         >
                           <div className="relative flex-shrink-0">
                             <img
@@ -1069,7 +1083,7 @@ const Dashboard = () => {
                               <p className="text-xs text-chatMuted truncate pr-2">
                                 {chat.lastMessage
                                   ? (chat.lastMessage.sender?.username === user.username ? 'You: ' : '') +
-                                    chat.lastMessage.text
+                                  chat.lastMessage.text
                                   : 'No messages yet'}
                               </p>
                               {unread > 0 && (
@@ -1202,8 +1216,8 @@ const Dashboard = () => {
                   />
                   {(isUserOnline(getParticipantDetails(activeChat)?._id) ||
                     getParticipantDetails(activeChat)?.isAi) && (
-                    <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-chatSidebar"></span>
-                  )}
+                      <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-chatSidebar"></span>
+                    )}
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
@@ -1219,8 +1233,8 @@ const Dashboard = () => {
                       ? <span className="text-chatAccent animate-pulse">{typingUsername || 'Someone'} is typing...</span>
                       : isUserOnline(getParticipantDetails(activeChat)?._id) ||
                         getParticipantDetails(activeChat)?.isAi
-                      ? <span className="text-emerald-400">Active now</span>
-                      : 'Offline'}
+                        ? <span className="text-emerald-400">Active now</span>
+                        : 'Offline'}
                   </p>
                 </div>
               </div>
@@ -1239,8 +1253,14 @@ const Dashboard = () => {
               </div>
             </div>
 
-            {/* ──── Conversation Summary Panel ──── */}
-            {summary && (
+            {/* ──── Conversation Summary Panel & Loading State ──── */}
+            {isSummaryLoading && (
+              <div className="bg-[#182229]/95 border border-chatAccent/20 mx-3 md:mx-4 my-2.5 p-3 rounded-2xl flex items-center justify-center gap-2.5 text-xs shadow-lg">
+                <div className="w-4 h-4 border-2 border-chatAccent border-t-transparent rounded-full animate-spin" />
+                <span className="text-[#e9edef] font-medium">Generating AI Conversation Summary...</span>
+              </div>
+            )}
+            {summary && !isSummaryLoading && (
               <ConversationSummaryPanel
                 summary={summary}
                 onDismiss={() => setSummary(null)}
@@ -1268,9 +1288,8 @@ const Dashboard = () => {
                 return (
                   <div
                     key={msg._id}
-                    className={`flex flex-col max-w-[80%] md:max-w-[70%] msg-slide-in ${
-                      isSelf ? 'ml-auto items-end' : 'mr-auto items-start'
-                    }`}
+                    className={`flex flex-col max-w-[80%] md:max-w-[70%] msg-slide-in ${isSelf ? 'ml-auto items-end' : 'mr-auto items-start'
+                      }`}
                   >
                     {/* Sender name for received messages */}
                     {!isSelf && msg.sender?.isAi && (
@@ -1285,21 +1304,18 @@ const Dashboard = () => {
                       onTouchStart={(e) => handleMessageTouchStart(e, msg)}
                       onTouchMove={handleMessageTouchMove}
                       onTouchEnd={handleMessageTouchEnd}
-                      className={`group relative px-4 py-2.5 rounded-2xl text-sm leading-relaxed cursor-pointer select-text transition-all ${
-                        isSelf
-                          ? 'bg-chatBubbleSelf text-white rounded-tr-sm hover:brightness-105'
-                          : msg.sender?.isAi
+                      className={`group relative px-4 py-2.5 rounded-2xl text-sm leading-relaxed cursor-pointer select-text transition-all ${isSelf
+                        ? 'bg-chatBubbleSelf text-white rounded-tr-sm hover:brightness-105'
+                        : msg.sender?.isAi
                           ? 'bg-gradient-to-br from-chatBubbleOther to-chatActive/50 text-chatText rounded-tl-sm border border-chatAccent/10 hover:border-chatAccent/30'
                           : 'bg-chatBubbleOther text-chatText rounded-tl-sm hover:brightness-105'
-                      } ${
-                        highlightedMessageId === msg._id
+                        } ${highlightedMessageId === msg._id
                           ? 'ring-2 ring-[#00a884] shadow-[0_0_25px_rgba(0,168,132,0.6)] scale-[1.02]'
                           : ''
-                      } ${
-                        msg.isToxic && !isSelf
+                        } ${msg.isToxic && !isSelf
                           ? 'border border-rose-500/40 bg-gradient-to-br from-rose-950/20 to-chatBubbleOther'
                           : ''
-                      }`}
+                        }`}
                     >
                       {/* Flagged Toxic Badge */}
                       {msg.isToxic && !isSelf && (
@@ -1328,9 +1344,8 @@ const Dashboard = () => {
                           });
                         }}
                         title="Message options"
-                        className={`absolute top-1.5 ${
-                          isSelf ? 'left-1.5' : 'right-1.5'
-                        } opacity-0 group-hover:opacity-100 p-1 rounded-md bg-black/40 hover:bg-black/60 text-[#8696a0] hover:text-white transition-opacity`}
+                        className={`absolute top-1.5 ${isSelf ? 'left-1.5' : 'right-1.5'
+                          } opacity-0 group-hover:opacity-100 p-1 rounded-md bg-black/40 hover:bg-black/60 text-[#8696a0] hover:text-white transition-opacity`}
                       >
                         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                           <circle cx="12" cy="5" r="1.5" fill="currentColor" />
@@ -1338,6 +1353,14 @@ const Dashboard = () => {
                           <circle cx="12" cy="19" r="1.5" fill="currentColor" />
                         </svg>
                       </button>
+
+                      {/* WhatsApp-Style Forwarded Label */}
+                      {msg.isForwarded && (
+                        <div className="flex items-center gap-1 text-[11px] text-[#8696a0] italic mb-1 font-normal select-none">
+                          <Forward className="w-3.5 h-3.5 text-[#8696a0]" />
+                          <span>Forwarded</span>
+                        </div>
+                      )}
 
                       {/* Nested Reply Preview Component */}
                       {replyInfo.hasReply && (
@@ -1376,9 +1399,8 @@ const Dashboard = () => {
                         <IoLanguage className="h-3 w-3" />
                         <button
                           onClick={() => selectMessageTranslation(msg._id, 'original')}
-                          className={`hover:text-white px-1.5 py-0.5 rounded transition-colors ${
-                            activeLang === 'original' ? 'text-chatAccent font-semibold' : ''
-                          }`}
+                          className={`hover:text-white px-1.5 py-0.5 rounded transition-colors ${activeLang === 'original' ? 'text-chatAccent font-semibold' : ''
+                            }`}
                         >
                           Orig
                         </button>
@@ -1386,9 +1408,8 @@ const Dashboard = () => {
                           <button
                             key={lang}
                             onClick={() => selectMessageTranslation(msg._id, lang)}
-                            className={`hover:text-white px-1 uppercase ${
-                              activeLang === lang ? 'text-chatAccent font-semibold' : ''
-                            }`}
+                            className={`hover:text-white px-1 uppercase ${activeLang === lang ? 'text-chatAccent font-semibold' : ''
+                              }`}
                           >
                             {lang}
                           </button>
@@ -1454,9 +1475,8 @@ const Dashboard = () => {
               <button
                 onClick={toggleRecording}
                 title={isRecording ? 'Stop Voice-to-Text' : 'Start Voice-to-Text'}
-                className={`p-2.5 md:p-3 rounded-full hover:bg-chatActive transition-all flex-shrink-0 ${
-                  isRecording ? 'text-rose-500 bg-rose-500/10 animate-pulse' : 'text-chatMuted'
-                }`}
+                className={`p-2.5 md:p-3 rounded-full hover:bg-chatActive transition-all flex-shrink-0 ${isRecording ? 'text-rose-500 bg-rose-500/10 animate-pulse' : 'text-chatMuted'
+                  }`}
               >
                 {isRecording ? <IoMicOff className="h-5 w-5" /> : <IoMic className="h-5 w-5" />}
               </button>
@@ -1498,9 +1518,9 @@ const Dashboard = () => {
               ← Open Sidebar
             </button>
             <div className="max-w-md p-8 rounded-2xl glass-card text-center">
-              <div className="text-5xl mb-4">🚀</div>
-              <h2 className="text-2xl font-bold text-white mb-3">
-                Welcome to <span className="bg-gradient-to-r from-chatAccent to-blue-400 bg-clip-text text-transparent">ProChat AI</span>
+              <div className="text-5xl mb-4 select-none">🚀</div>
+              <h2 className="text-2xl md:text-3xl font-bold text-white mb-3 tracking-wide">
+                Welcome to <span className="text-chatAccent font-extrabold">ProChat AI</span>
               </h2>
               <p className="text-sm text-chatMuted leading-relaxed mb-4">
                 Send and receive messages in real-time. Chat with friends or consult ProChat AI for intelligent conversations, translations, smart replies, and conversation summaries.
@@ -1555,6 +1575,19 @@ const Dashboard = () => {
         isOpen={summarizeModal.isOpen}
         message={summarizeModal.message}
         onClose={() => setSummarizeModal({ isOpen: false, message: null })}
+        onShowToast={showToast}
+      />
+
+      {/* ──── Forward Message Modal ──── */}
+      <ForwardMessageModal
+        isOpen={forwardModal.isOpen}
+        onClose={() => setForwardModal({ isOpen: false, message: null })}
+        message={forwardModal.message}
+        currentUser={user}
+        contacts={allUsers}
+        conversations={conversations}
+        onlineUsers={onlineUsers}
+        onForwardSuccess={handleForwardSuccess}
         onShowToast={showToast}
       />
 
