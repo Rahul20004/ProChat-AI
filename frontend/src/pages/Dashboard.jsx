@@ -1322,11 +1322,6 @@ const Dashboard = () => {
                         <div className="flex items-center gap-1.5 text-[10px] text-rose-400 font-semibold mb-1 pb-1 border-b border-rose-500/20">
                           <ShieldAlert className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
                           <span>Flagged: {msg.toxicityCategory || 'Harmful content'}</span>
-                          {msg.toxicitySeverity && msg.toxicitySeverity !== 'None' && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-500/20 uppercase font-bold text-rose-300">
-                              {msg.toxicitySeverity}
-                            </span>
-                          )}
                         </div>
                       )}
 
