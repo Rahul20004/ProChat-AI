@@ -198,7 +198,7 @@ const sendMessage = async (req, res) => {
       const chatHistory = await Message.find({ conversation: conversationId })
         .sort({ createdAt: -1 })
         .limit(15);
-      
+
       // Reverse to chronological order
       chatHistory.reverse();
 
@@ -415,9 +415,47 @@ const markRead = async (req, res) => {
       },
       { $addToSet: { readBy: req.user._id } }
     );
+
+    // Also pull current user from unreadFor on conversation
+    await Conversation.findByIdAndUpdate(conversationId, {
+      $pull: { unreadFor: req.user._id },
+    });
+
     res.status(200).json({ success: true, message: 'Messages marked as read' });
   } catch (error) {
     console.error('Mark Read Error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Mark a conversation as unread by the current user
+// @route   PUT /api/messages/unread/:conversationId
+// @access  Private
+const markUnread = async (req, res) => {
+  try {
+    const { conversationId } = req.params;
+
+    // Pull current user from readBy on the latest active message in the conversation
+    const lastMsg = await Message.findOne({
+      conversation: conversationId,
+      isDeletedForEveryone: { $ne: true },
+      deletedFor: { $ne: req.user._id },
+    }).sort({ createdAt: -1 });
+
+    if (lastMsg) {
+      await Message.findByIdAndUpdate(lastMsg._id, {
+        $pull: { readBy: req.user._id },
+      });
+    }
+
+    // Persist unread status on the conversation document
+    await Conversation.findByIdAndUpdate(conversationId, {
+      $addToSet: { unreadFor: req.user._id },
+    });
+
+    res.status(200).json({ success: true, message: 'Conversation marked as unread' });
+  } catch (error) {
+    console.error('Mark Unread Error:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -429,15 +467,27 @@ const getUnreadCounts = async (req, res) => {
   try {
     const conversations = await Conversation.find({
       participants: { $elemMatch: { $eq: req.user._id } },
+      hiddenFor: { $ne: req.user._id },
     });
 
     const counts = {};
     for (const conv of conversations) {
-      const count = await Message.countDocuments({
+      let count = await Message.countDocuments({
         conversation: conv._id,
         sender: { $ne: req.user._id },
         readBy: { $ne: req.user._id },
+        isDeletedForEveryone: { $ne: true },
+        deletedFor: { $ne: req.user._id },
       });
+
+      const isExplicitUnread = conv.unreadFor?.some(
+        (u) => u.toString() === req.user._id.toString()
+      );
+
+      if (count === 0 && isExplicitUnread) {
+        count = 1;
+      }
+
       if (count > 0) {
         counts[conv._id.toString()] = count;
       }
@@ -457,6 +507,7 @@ module.exports = {
   togglePinMessage,
   toggleSaveMessage,
   markRead,
+  markUnread,
   getUnreadCounts,
   processAsyncToxicity,
 };

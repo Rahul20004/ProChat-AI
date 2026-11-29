@@ -6,6 +6,7 @@ const {
   togglePinMessage,
   toggleSaveMessage,
   markRead,
+  markUnread,
   getUnreadCounts,
 } = require('../controllers/message.controller');
 const { protect } = require('../middleware/auth.middleware');
@@ -18,6 +19,7 @@ router.route('/')
 // IMPORTANT: Static routes must come BEFORE dynamic :param routes
 router.get('/unread/counts', protect, getUnreadCounts);
 router.put('/read/:conversationId', protect, markRead);
+router.put('/unread/:conversationId', protect, markUnread);
 router.put('/pin/:id', protect, togglePinMessage);
 router.put('/save/:id', protect, toggleSaveMessage);
 

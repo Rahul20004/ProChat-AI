@@ -21,9 +21,13 @@ import {
   IoSparkles,
   IoClose,
 } from 'react-icons/io5';
-import { Reply, Bell, ShieldAlert, Forward } from 'lucide-react';
+import { Reply, Bell, BellOff, ShieldAlert, Forward, MoreVertical, Pin } from 'lucide-react';
 import Toast from '../components/Toast';
 import ContextMenu from '../components/ContextMenu';
+import ChatContextMenu from '../components/ChatContextMenu';
+import ClearChatModal from '../components/ClearChatModal';
+import RemoveContactModal from '../components/RemoveContactModal';
+import UserProfileModal from '../components/UserProfileModal';
 import TranslateModal from '../components/TranslateModal';
 import SummarizeModal from '../components/SummarizeModal';
 import DeleteMessageModal from '../components/DeleteMessageModal';
@@ -92,6 +96,28 @@ const Dashboard = () => {
     message: null,
   });
   const [replyToMessage, setReplyToMessage] = useState(null);
+
+  // Chat Profile Context Menu & Modal States
+  const [chatContextMenu, setChatContextMenu] = useState({
+    isOpen: false,
+    x: 0,
+    y: 0,
+    chat: null,
+  });
+  const [clearChatModal, setClearChatModal] = useState({
+    isOpen: false,
+    chat: null,
+    isClearing: false,
+  });
+  const [removeContactModal, setRemoveContactModal] = useState({
+    isOpen: false,
+    chat: null,
+    isRemoving: false,
+  });
+  const [profileModal, setProfileModal] = useState({
+    isOpen: false,
+    user: null,
+  });
 
   // Safety Notifications States
   const [notifications, setNotifications] = useState([]);
@@ -740,6 +766,124 @@ const Dashboard = () => {
     }
   };
 
+  // ─── Sidebar Chat Profile Context Menu Handlers ─────────────────────────────
+  const handleTogglePinChat = async (chat) => {
+    if (!chat) return;
+    try {
+      const { data } = await API.put(`/conversations/${chat._id}/pin`);
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c._id === chat._id) {
+            const pinned = c.pinnedBy || [];
+            const isCurrentlyPinned = pinned.some((u) => (u._id || u).toString() === user._id.toString());
+            const updatedPinned = isCurrentlyPinned
+              ? pinned.filter((u) => (u._id || u).toString() !== user._id.toString())
+              : [...pinned, user._id];
+            return { ...c, pinnedBy: updatedPinned };
+          }
+          return c;
+        })
+      );
+      showToast(data.isPinned ? 'Chat pinned to top' : 'Chat unpinned', 'success');
+    } catch (err) {
+      console.error('Toggle pin chat error:', err);
+      showToast('Failed to toggle pin: ' + (err.response?.data?.message || err.message), 'error');
+    }
+  };
+
+  const handleToggleMuteChat = async (chat) => {
+    if (!chat) return;
+    try {
+      const { data } = await API.put(`/conversations/${chat._id}/mute`);
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c._id === chat._id) {
+            const muted = c.mutedBy || [];
+            const isCurrentlyMuted = muted.some((u) => (u._id || u).toString() === user._id.toString());
+            const updatedMuted = isCurrentlyMuted
+              ? muted.filter((u) => (u._id || u).toString() !== user._id.toString())
+              : [...muted, user._id];
+            return { ...c, mutedBy: updatedMuted };
+          }
+          return c;
+        })
+      );
+      showToast(data.isMuted ? 'Notifications muted' : 'Notifications unmuted', 'success');
+    } catch (err) {
+      console.error('Toggle mute chat error:', err);
+      showToast('Failed to toggle mute: ' + (err.response?.data?.message || err.message), 'error');
+    }
+  };
+
+  const handleMarkAsUnread = async (chat) => {
+    if (!chat) return;
+    try {
+      await API.put(`/messages/unread/${chat._id}`);
+      incrementUnread(chat._id);
+      showToast('Marked as unread', 'success');
+    } catch (err) {
+      console.error('Mark unread error:', err);
+      showToast('Failed to mark as unread', 'error');
+    }
+  };
+
+  const handleViewProfileFromMenu = (chat) => {
+    if (!chat) return;
+    const participant = getParticipantDetails(chat);
+    if (participant) {
+      setProfileModal({ isOpen: true, user: participant });
+    }
+  };
+
+  const handleOpenClearChatModal = (chat) => {
+    if (!chat) return;
+    setClearChatModal({ isOpen: true, chat, isClearing: false });
+  };
+
+  const handleConfirmClearChat = async () => {
+    const chat = clearChatModal.chat;
+    if (!chat) return;
+    setClearChatModal((prev) => ({ ...prev, isClearing: true }));
+    try {
+      await API.put(`/conversations/${chat._id}/clear`);
+      if (activeChat && activeChat._id === chat._id) {
+        setMessages([]);
+      }
+      fetchConversations();
+      showToast('Chat cleared successfully', 'success');
+      setClearChatModal({ isOpen: false, chat: null, isClearing: false });
+    } catch (err) {
+      console.error('Clear chat error:', err);
+      showToast('Failed to clear chat: ' + (err.response?.data?.message || err.message), 'error');
+      setClearChatModal((prev) => ({ ...prev, isClearing: false }));
+    }
+  };
+
+  const handleOpenRemoveContactModal = (chat) => {
+    if (!chat) return;
+    setRemoveContactModal({ isOpen: true, chat, isRemoving: false });
+  };
+
+  const handleConfirmRemoveContact = async () => {
+    const chat = removeContactModal.chat;
+    if (!chat) return;
+    setRemoveContactModal((prev) => ({ ...prev, isRemoving: true }));
+    try {
+      await API.delete(`/conversations/${chat._id}`);
+      setConversations((prev) => prev.filter((c) => c._id !== chat._id));
+      if (activeChat && activeChat._id === chat._id) {
+        setActiveChat(null);
+        setMessages([]);
+      }
+      showToast('Conversation removed from chat list', 'success');
+      setRemoveContactModal({ isOpen: false, chat: null, isRemoving: false });
+    } catch (err) {
+      console.error('Remove contact error:', err);
+      showToast('Failed to remove contact: ' + (err.response?.data?.message || err.message), 'error');
+      setRemoveContactModal((prev) => ({ ...prev, isRemoving: false }));
+    }
+  };
+
   const handleViewMessage = (notification) => {
     const targetConvId = notification.conversation?._id || notification.conversation;
     const targetMsgId = notification.message?._id || notification.message;
@@ -836,13 +980,23 @@ const Dashboard = () => {
 
   // ─── Filtered conversations for recent chats (excluding AI assistant) ───────
   const recentUserChats = useMemo(() => {
-    return conversations.filter((chat) => {
+    const filtered = conversations.filter((chat) => {
       const participant = getParticipantDetails(chat);
       if (!participant) return false;
       const isAi =
         participant.isAi === true ||
         (aiAssistant && (participant._id || participant).toString() === aiAssistant._id?.toString());
       return !isAi;
+    });
+
+    return filtered.sort((a, b) => {
+      const aPinned = a.pinnedBy?.some((u) => (u._id || u).toString() === user._id.toString()) ? 1 : 0;
+      const bPinned = b.pinnedBy?.some((u) => (u._id || u).toString() === user._id.toString()) ? 1 : 0;
+      if (aPinned !== bPinned) return bPinned - aPinned; // Pinned chats stay on top
+
+      const aTime = new Date(a.lastMessage?.createdAt || a.updatedAt || 0).getTime();
+      const bTime = new Date(b.lastMessage?.createdAt || b.updatedAt || 0).getTime();
+      return bTime - aTime;
     });
   }, [conversations, aiAssistant, user]);
 
@@ -968,6 +1122,23 @@ const Dashboard = () => {
                 <div className="px-2 pt-2 pb-1">
                   <div
                     onClick={() => startConversation(aiAssistant._id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const aiConv = conversations.find((c) =>
+                        c.participants?.some((p) => (p._id || p).toString() === aiAssistant._id?.toString())
+                      );
+                      if (aiConv) {
+                        setChatContextMenu({
+                          isOpen: true,
+                          x: e.clientX,
+                          y: e.clientY,
+                          chat: aiConv,
+                        });
+                      } else {
+                        setProfileModal({ isOpen: true, user: aiAssistant });
+                      }
+                    }}
                     className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all group hover:bg-chatActive/80 bg-gradient-to-r from-chatAccent/5 to-transparent border border-chatAccent/10 hover:border-chatAccent/30 ${activeChat && getParticipantDetails(activeChat)?.isAi ? 'bg-chatActive border-chatAccent/30 shadow-sm' : ''
                       }`}
                   >
@@ -980,11 +1151,37 @@ const Dashboard = () => {
                       <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-chatAccent border-2 border-chatPanel"></span>
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h4 className="text-sm font-semibold text-white">ProChat AI</h4>
-                        <span className="text-[9px] bg-chatAccent/20 text-chatAccent px-1.5 py-0.5 rounded-full font-bold flex items-center gap-0.5">
-                          <IoSparkles className="h-2.5 w-2.5" /> AI
-                        </span>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="text-sm font-semibold text-white">ProChat AI</h4>
+                          <span className="text-[9px] bg-chatAccent/20 text-chatAccent px-1.5 py-0.5 rounded-full font-bold flex items-center gap-0.5">
+                            <IoSparkles className="h-2.5 w-2.5" /> AI
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const aiConv = conversations.find((c) =>
+                              c.participants?.some((p) => (p._id || p).toString() === aiAssistant._id?.toString())
+                            );
+                            if (aiConv) {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setChatContextMenu({
+                                isOpen: true,
+                                x: rect.left,
+                                y: rect.bottom + 4,
+                                chat: aiConv,
+                              });
+                            } else {
+                              setProfileModal({ isOpen: true, user: aiAssistant });
+                            }
+                          }}
+                          title="Chat options"
+                          className="opacity-0 group-hover:opacity-100 p-1 -mr-1 rounded-md text-[#8696a0] hover:text-white hover:bg-[#202c33] transition-all cursor-pointer flex-shrink-0"
+                        >
+                          <MoreVertical className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                       <p className="text-xs text-chatMuted truncate">Your intelligent AI assistant</p>
                     </div>
@@ -1048,12 +1245,24 @@ const Dashboard = () => {
                       const isOnline = isUserOnline(participant._id) || participant.isAi;
                       const isActive = activeChat && activeChat._id === chat._id;
                       const unread = unreadCounts[chat._id] || 0;
+                      const isPinned = chat.pinnedBy?.some((u) => (u._id || u).toString() === user._id.toString());
+                      const isMuted = chat.mutedBy?.some((u) => (u._id || u).toString() === user._id.toString());
 
                       return (
                         <div
                           key={chat._id}
                           onClick={() => openChat(chat)}
-                          className={`flex items-center gap-3 p-3 rounded-xl mx-2 my-0.5 cursor-pointer transition-all ${isActive ? 'bg-chatActive' : 'hover:bg-chatSidebar/60'
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setChatContextMenu({
+                              isOpen: true,
+                              x: e.clientX,
+                              y: e.clientY,
+                              chat,
+                            });
+                          }}
+                          className={`group flex items-center gap-3 p-3 rounded-xl mx-2 my-0.5 cursor-pointer transition-all ${isActive ? 'bg-chatActive' : 'hover:bg-chatSidebar/60'
                             }`}
                         >
                           <div className="relative flex-shrink-0">
@@ -1075,9 +1284,35 @@ const Dashboard = () => {
                                   <span className="text-[9px] bg-chatAccent/20 text-chatAccent px-1.5 py-0.5 rounded-full font-bold">AI</span>
                                 )}
                               </h4>
-                              <span className="text-[10px] text-chatMuted flex-shrink-0 ml-2">
-                                {chat.lastMessage ? formatTime(chat.lastMessage.createdAt) : ''}
-                              </span>
+                              <div className="flex items-center gap-1.5 flex-shrink-0 ml-2">
+                                {isMuted && (
+                                  <BellOff className="w-3.5 h-3.5 text-[#8696a0]" title="Notifications muted" />
+                                )}
+                                {isPinned && (
+                                  <Pin className="w-3.5 h-3.5 text-amber-400 rotate-45" title="Pinned chat" />
+                                )}
+                                <span className="text-[10px] text-chatMuted">
+                                  {chat.lastMessage ? formatTime(chat.lastMessage.createdAt) : ''}
+                                </span>
+                                {/* Three-dot options menu button (visible on hover) */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    setChatContextMenu({
+                                      isOpen: true,
+                                      x: rect.left,
+                                      y: rect.bottom + 4,
+                                      chat,
+                                    });
+                                  }}
+                                  title="Chat options"
+                                  className="opacity-0 group-hover:opacity-100 p-1 -mr-1 rounded-md text-[#8696a0] hover:text-white hover:bg-[#202c33] transition-all cursor-pointer"
+                                >
+                                  <MoreVertical className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
                             <div className="flex items-center justify-between mt-0.5">
                               <p className="text-xs text-chatMuted truncate pr-2">
@@ -1154,7 +1389,12 @@ const Dashboard = () => {
                       <div
                         key={contact._id}
                         onClick={() => startConversation(contact._id)}
-                        className="flex items-center gap-3 p-3 rounded-xl mx-2 my-0.5 cursor-pointer hover:bg-chatActive transition-all"
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setProfileModal({ isOpen: true, user: contact });
+                        }}
+                        className="group flex items-center gap-3 p-3 rounded-xl mx-2 my-0.5 cursor-pointer hover:bg-chatActive transition-all"
                       >
                         <div className="relative flex-shrink-0">
                           <img
@@ -1167,7 +1407,20 @@ const Dashboard = () => {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <h4 className="text-sm font-semibold text-white truncate">{contact.username}</h4>
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-semibold text-white truncate">{contact.username}</h4>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setProfileModal({ isOpen: true, user: contact });
+                              }}
+                              title="View contact profile"
+                              className="opacity-0 group-hover:opacity-100 p-1 -mr-1 rounded-md text-[#8696a0] hover:text-white hover:bg-[#202c33] transition-all cursor-pointer flex-shrink-0"
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                           <p className="text-xs text-chatMuted truncate">
                             {isOnline ? (
                               <span className="text-emerald-400">Online</span>
@@ -1205,37 +1458,46 @@ const Dashboard = () => {
                 >
                   <IoChevronBack className="h-5 w-5" />
                 </button>
-                <div className="relative">
-                  <img
-                    src={
-                      getParticipantDetails(activeChat)?.avatar ||
-                      `https://api.dicebear.com/7.x/bottts/svg?seed=${getParticipantDetails(activeChat)?.username}`
-                    }
-                    alt="avatar"
-                    className={`h-10 w-10 rounded-full ${getParticipantDetails(activeChat)?.isAi ? 'ai-glow' : ''}`}
-                  />
-                  {(isUserOnline(getParticipantDetails(activeChat)?._id) ||
-                    getParticipantDetails(activeChat)?.isAi) && (
-                      <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-chatSidebar"></span>
-                    )}
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
-                    {getParticipantDetails(activeChat)?.username}
-                    {getParticipantDetails(activeChat)?.isAi && (
-                      <span className="text-[9px] bg-chatAccent/20 text-chatAccent px-1.5 py-0.5 rounded-full font-bold flex items-center gap-0.5">
-                        <IoSparkles className="h-2.5 w-2.5" /> AI
-                      </span>
-                    )}
-                  </h3>
-                  <p className="text-xs text-chatMuted">
-                    {otherUserTyping
-                      ? <span className="text-chatAccent animate-pulse">{typingUsername || 'Someone'} is typing...</span>
-                      : isUserOnline(getParticipantDetails(activeChat)?._id) ||
-                        getParticipantDetails(activeChat)?.isAi
-                        ? <span className="text-emerald-400">Active now</span>
-                        : 'Offline'}
-                  </p>
+                <div
+                  className="flex items-center gap-3 cursor-pointer hover:opacity-90 transition-opacity"
+                  onClick={() => {
+                    const participant = getParticipantDetails(activeChat);
+                    if (participant) setProfileModal({ isOpen: true, user: participant });
+                  }}
+                  title="Click to view contact profile"
+                >
+                  <div className="relative">
+                    <img
+                      src={
+                        getParticipantDetails(activeChat)?.avatar ||
+                        `https://api.dicebear.com/7.x/bottts/svg?seed=${getParticipantDetails(activeChat)?.username}`
+                      }
+                      alt="avatar"
+                      className={`h-10 w-10 rounded-full ${getParticipantDetails(activeChat)?.isAi ? 'ai-glow' : ''}`}
+                    />
+                    {(isUserOnline(getParticipantDetails(activeChat)?._id) ||
+                      getParticipantDetails(activeChat)?.isAi) && (
+                        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-chatSidebar"></span>
+                      )}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
+                      {getParticipantDetails(activeChat)?.username}
+                      {getParticipantDetails(activeChat)?.isAi && (
+                        <span className="text-[9px] bg-chatAccent/20 text-chatAccent px-1.5 py-0.5 rounded-full font-bold flex items-center gap-0.5">
+                          <IoSparkles className="h-2.5 w-2.5" /> AI
+                        </span>
+                      )}
+                    </h3>
+                    <p className="text-xs text-chatMuted">
+                      {otherUserTyping
+                        ? <span className="text-chatAccent animate-pulse">{typingUsername || 'Someone'} is typing...</span>
+                        : isUserOnline(getParticipantDetails(activeChat)?._id) ||
+                          getParticipantDetails(activeChat)?.isAi
+                          ? <span className="text-emerald-400">Active now</span>
+                          : 'Offline'}
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -1605,6 +1867,53 @@ const Dashboard = () => {
           onViewMessage={handleViewMessage}
         />
       )}
+
+      {/* ──── Sidebar Chat Profile Context Menu ──── */}
+      <ChatContextMenu
+        isOpen={chatContextMenu.isOpen}
+        x={chatContextMenu.x}
+        y={chatContextMenu.y}
+        onClose={() => setChatContextMenu((prev) => ({ ...prev, isOpen: false }))}
+        chat={chatContextMenu.chat}
+        currentUserId={user._id}
+        onTogglePin={() => handleTogglePinChat(chatContextMenu.chat)}
+        onToggleMute={() => handleToggleMuteChat(chatContextMenu.chat)}
+        onMarkUnread={() => handleMarkAsUnread(chatContextMenu.chat)}
+        onViewProfile={() => handleViewProfileFromMenu(chatContextMenu.chat)}
+        onClearChat={() => handleOpenClearChatModal(chatContextMenu.chat)}
+        onRemoveContact={() => handleOpenRemoveContactModal(chatContextMenu.chat)}
+      />
+
+      {/* ──── Clear Chat Confirmation Modal ──── */}
+      <ClearChatModal
+        isOpen={clearChatModal.isOpen}
+        onClose={() => setClearChatModal({ isOpen: false, chat: null, isClearing: false })}
+        onConfirm={handleConfirmClearChat}
+        chat={clearChatModal.chat}
+        participantName={clearChatModal.chat ? getParticipantDetails(clearChatModal.chat)?.username : ''}
+        isClearing={clearChatModal.isClearing}
+      />
+
+      {/* ──── Remove Contact Confirmation Modal ──── */}
+      <RemoveContactModal
+        isOpen={removeContactModal.isOpen}
+        onClose={() => setRemoveContactModal({ isOpen: false, chat: null, isRemoving: false })}
+        onConfirm={handleConfirmRemoveContact}
+        chat={removeContactModal.chat}
+        participantName={removeContactModal.chat ? getParticipantDetails(removeContactModal.chat)?.username : ''}
+        isRemoving={removeContactModal.isRemoving}
+      />
+
+      {/* ──── User Profile Modal ──── */}
+      <UserProfileModal
+        isOpen={profileModal.isOpen}
+        onClose={() => setProfileModal({ isOpen: false, user: null })}
+        user={profileModal.user}
+        isOnline={profileModal.user ? isUserOnline(profileModal.user._id) : false}
+        onStartChat={(targetUser) => {
+          startConversation(targetUser._id);
+        }}
+      />
 
       {/* ──── Toast Notifications ──── */}
       {toast && (
