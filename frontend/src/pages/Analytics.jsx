@@ -410,7 +410,7 @@ const Analytics = () => {
                       Toxicity Summary
                     </h2>
                     <p className="text-[11px] text-[#8696a0]">
-                      Safety moderation telemetry and severity distribution
+                      Safety moderation telemetry and conversation health
                     </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-md bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-semibold">
@@ -418,50 +418,60 @@ const Analytics = () => {
                   </span>
                 </div>
 
-                {/* Top Banner: Total Flagged & Total Analyzed */}
-                <div className="flex items-center justify-between p-3 rounded-lg bg-[#111b21] border border-[#222e35]">
-                  <div>
-                    <span className="text-[10px] text-[#8696a0] uppercase font-semibold">Total Flagged Messages</span>
-                    <p className="text-2xl font-extrabold text-rose-400 leading-none mt-1">
-                      {toxicity.totalDetected}
-                    </p>
+                {/* Expanded Stat Cards: Total Flagged & Messages Analyzed */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 my-auto">
+                  {/* Total Flagged Messages Card */}
+                  <div className="p-4 rounded-xl bg-[#111b21] border border-rose-500/20 flex flex-col justify-between space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-[#8696a0] uppercase font-semibold tracking-wider">
+                        Total Flagged Messages
+                      </span>
+                      <span className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 flex-shrink-0">
+                        <IoShieldOutline className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-3xl font-extrabold text-rose-400 tracking-tight leading-none">
+                        {toxicity.totalDetected}
+                      </p>
+                      <span className="text-[11px] text-[#8696a0] mt-1.5 block">
+                        Flagged violations
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-[#8696a0] uppercase font-semibold">Messages Analyzed</span>
-                    <p className="text-lg font-bold text-white leading-none mt-1">
-                      {toxicity.totalAnalyzed}
-                    </p>
+
+                  {/* Messages Analyzed Card */}
+                  <div className="p-4 rounded-xl bg-[#111b21] border border-[#222e35] flex flex-col justify-between space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-[#8696a0] uppercase font-semibold tracking-wider">
+                        Messages Analyzed
+                      </span>
+                      <span className="p-1.5 rounded-lg bg-[#202c33] text-[#cfd9df] flex-shrink-0">
+                        <IoChatbubbleEllipsesOutline className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-3xl font-extrabold text-white tracking-tight leading-none">
+                        {toxicity.totalAnalyzed}
+                      </p>
+                      <span className="text-[11px] text-[#8696a0] mt-1.5 block">
+                        Total scanned messages
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* 3 Severity Cards */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  {/* High */}
-                  <div className="p-3 rounded-lg bg-[#111b21] border border-red-500/30 text-center space-y-0.5">
-                    <span className="text-[10px] font-semibold text-red-400 uppercase tracking-wide">High</span>
-                    <p className="text-xl font-bold text-red-400">
-                      {toxicity.severityBreakdown?.high || 0}
-                    </p>
-                    <span className="text-[9px] text-[#8696a0] block">Severe Threats</span>
-                  </div>
-
-                  {/* Medium */}
-                  <div className="p-3 rounded-lg bg-[#111b21] border border-orange-500/30 text-center space-y-0.5">
-                    <span className="text-[10px] font-semibold text-orange-400 uppercase tracking-wide">Medium</span>
-                    <p className="text-xl font-bold text-orange-400">
-                      {toxicity.severityBreakdown?.medium || 0}
-                    </p>
-                    <span className="text-[9px] text-[#8696a0] block">Abusive/Harass</span>
-                  </div>
-
-                  {/* Low */}
-                  <div className="p-3 rounded-lg bg-[#111b21] border border-yellow-500/30 text-center space-y-0.5">
-                    <span className="text-[10px] font-semibold text-yellow-400 uppercase tracking-wide">Low</span>
-                    <p className="text-xl font-bold text-yellow-400">
-                      {toxicity.severityBreakdown?.low || 0}
-                    </p>
-                    <span className="text-[9px] text-[#8696a0] block">Mild Insults</span>
-                  </div>
+                {/* Safety Status Footer */}
+                <div className="p-2.5 px-3 rounded-lg bg-[#111b21]/70 border border-[#222e35] flex items-center justify-between text-xs">
+                  <span className="text-[#8696a0] flex items-center gap-1.5 text-[11px]">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 inline-block animate-pulse" />
+                    Automated Moderation Active
+                  </span>
+                  <span className="font-semibold text-emerald-400 text-[11px]">
+                    {toxicity.totalDetected === 0
+                      ? '100% Clean'
+                      : `${(100 - parseFloat(toxicity.detectionRate || 0)).toFixed(1)}% Safe Content`}
+                  </span>
                 </div>
               </div>
             </div>
